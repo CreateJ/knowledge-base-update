@@ -73,7 +73,8 @@ class WxClient:
         """
         if not config.KB_PROGRAM_ID or not config.KB_ABILITY_ID:
             raise WeComError(-1, "未配置 KB_PROGRAM_ID / KB_ABILITY_ID")
-        request_data = json.dumps({"api": api, "body": body}, ensure_ascii=False)
+        # 管理端输入协议即 SDK 接口的原始请求体，request_data 直接传 body
+        request_data = json.dumps(body, ensure_ascii=False)
         payload = {
             "program_id": config.KB_PROGRAM_ID,
             "ability_id": config.KB_ABILITY_ID,
@@ -89,9 +90,10 @@ class WxClient:
             inner = json.loads(response_data) if response_data else {}
         except ValueError:
             raise WeComError(-1, f"response_data 非 JSON: {response_data[:200]}")
-        if inner.get("errcode") not in (0, None):
+        # 输出协议即 SDK 接口的原始返回 {"errcode","errmsg","doc_list",...}
+        if isinstance(inner, dict) and inner.get("errcode") not in (0, None):
             raise WeComError(inner.get("errcode", -1), inner.get("errmsg", "zone program error"))
-        return inner.get("data", inner)
+        return inner
 
     # ---------- 知识集（经专区程序） ----------
     # api 名称为专区 SDK 的实际方法名（见 wwspecapisdk.so 导出）
@@ -102,12 +104,14 @@ class WxClient:
     def kb_detail(self, kb_id: str) -> dict:
         return self.call_program("knowledge_base_detail", {"kb_id": kb_id})
 
-    def kb_add_docs(self, kb_id: str, doc_list: list[dict]) -> dict:
+    def kb_add_docs(self, kb_id: str, doc_list: list[dict], kb_name: str = "") -> dict:
         """doc_list 每项: {doc_name, type:101, web_url} 或 {doc_name, online_docid}"""
-        return self.call_program(
-            "knowledge_base_add_doc",
-            {"kb_id": kb_id, "doc_list": doc_list},
-        )
+        body = {
+            "kb_name": kb_name or kb_id,
+            "kb_id": kb_id,
+            "doc_list": doc_list,
+        }
+        return self.call_program("knowledge_base_add_doc", body)
 
     def kb_remove_docs(self, kb_id: str, doc_id_list: list[int]) -> dict:
         return self.call_program(

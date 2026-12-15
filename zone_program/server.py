@@ -93,9 +93,19 @@ class Handler(BaseHTTPRequestHandler):
         try:
             request_data = decoder.get_data() or ""
             payload = json.loads(request_data) if request_data else {}
+            # 输入协议为 {"input": {...}}，兼容裸 payload
+            if isinstance(payload, dict) and "input" in payload:
+                payload = payload["input"]
+            if isinstance(payload, str):
+                payload = json.loads(payload)
             # ability_id 即 SDK 接口名（如 knowledge_base_add_doc）时直接用作 api
             api = payload.get("api") or decoder.get_ability_id() or ""
-            req_body = payload.get("body", payload.get("params", {}))
+            # 输入协议即接口原始请求体：整个 payload 就是 body；
+            # 兼容 {"body": {...}} / {"params": {...}} 包装
+            if "body" in payload or "params" in payload:
+                req_body = payload.get("body", payload.get("params", {}))
+            else:
+                req_body = payload
 
             corpid = decoder.get_corpid() or CORPID
             agentid = decoder.get_agentid() or AGENTID
@@ -103,6 +113,7 @@ class Handler(BaseHTTPRequestHandler):
             job_info = decoder.get_job_info() or ""
 
             code, result = dispatch(api, req_body, corpid, agentid, ability_id, job_info)
+            # 输出协议即 SDK 接口原始返回，直接透传
             rsp_data = json.dumps(result, ensure_ascii=False)
             rsp = WWToSpecHTTPRspConstructor(rsp_data)
             self._reply(rsp.get_normal_header(), rsp.get_encoded_body(), code)

@@ -5,20 +5,17 @@
 
 ## 请求/响应协议（自定义，需在管理端「能力」配置中保持一致）
 
-- 应用侧 `request_data`（JSON 字符串）：
+- 应用侧 `request_data`（JSON 字符串）：**即 SDK 接口的原始请求体**，
+  与管理端配置的输入协议一致。例（knowledge_base_add_doc）：
   ```json
-  {"api": "knowledge_base_add_doc", "body": {"kb_id": "...", "doc_list": [...]}}
+  {"kb_name": "知识集名", "doc_list": [{"doc_name": "腾讯网", "type": 101, "web_url": "http://www.qq.com"}]}
   ```
-- 专区程序返回 `response_data`（JSON 字符串）：
+- 专区程序返回 `response_data`：**SDK 接口的原始返回**，与输出协议一致。例：
   ```json
-  {"errcode": 0, "data": <SDK 原始返回的 JSON 对象>}
+  {"errcode": 0, "errmsg": "ok", "doc_list": [...], "rejected_item_list": [...]}
   ```
 
-`api` 字段直接映射到 `ChatDataSDK` 的成员函数名，实际方法名（以 SDK 导出为准）：
-`knowledge_base_list` / `knowledge_base_detail` / `knowledge_base_create` /
-`knowledge_base_add_doc` / `knowledge_base_remove_doc` /
-`knowledge_base_modify_name` / `knowledge_base_delete`。
-不传 `api` 时回退用 `ability_id`（你配的 ability_id 正好是 `knowledge_base_add_doc`）。
+`ability_id` 即 SDK 接口名（如 `knowledge_base_add_doc`），程序用它决定调哪个 SDK 方法。
 
 ## 部署前准备
 

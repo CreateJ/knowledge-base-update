@@ -105,7 +105,7 @@ def run_sync(task_id: int):
                 continue
 
             try:
-                resp = client.kb_add_docs(task["kb_id"], doc_list)
+                resp = client.kb_add_docs(task["kb_id"], doc_list, task["kb_name"] or "")
             except WeComError as e:
                 for r in batch:
                     db.execute(
