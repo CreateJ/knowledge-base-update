@@ -130,6 +130,7 @@ class Handler(BaseHTTPRequestHandler):
 
         try:
             rsp = dispatch(sdk, func, func_req)
+            spec_log_info(f"sdk rsp: {rsp[:1000]}")
         except Exception as e:
             spec_log_error(f"dispatch error: {e}")
             rsp = spec_make_internal_error_rsp_data(str(e))
@@ -151,7 +152,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         for k, v in rsp_header.items():
             self.send_header(k, v)
-        self.send_header("Content-Length", str(len(rsp_body.encode("utf-8"))))
         self.end_headers()
         if rsp_body is not None:
             self.wfile.write(rsp_body.encode("utf-8"))
@@ -163,7 +163,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(200)
         for k, v in rsp_header.items():
             self.send_header(k, v)
-        self.send_header("Content-Length", str(len(rsp_body.encode("utf-8"))))
         self.end_headers()
         if rsp_body is not None:
             self.wfile.write(rsp_body.encode("utf-8"))
@@ -180,6 +179,18 @@ class Handler(BaseHTTPRequestHandler):
                     payload.get("debug_token", ""), payload.get("access_token", "")
                 )
                 self._json_reply(200, {"ok": bool(ok)})
+            elif self.path == "/_admin/call":
+                # 调试用：本地直接调 SDK 方法（需先开调试模式）
+                func = payload.get("func", "")
+                func_req = payload.get("func_req", {})
+                corpid = payload.get("corpid") or os.environ.get("SPEC_CORPID", "")
+                agentid = payload.get("agentid") or os.environ.get("SPEC_AGENTID", "")
+                ability = payload.get("ability_id") or func
+                sdk = ChatDataSDK(corpid, agentid, ability, payload.get("job_info") or "")
+                req_json = (
+                    func_req if isinstance(func_req, str) else json.dumps(func_req, ensure_ascii=False)
+                )
+                self._json_reply(200, {"ok": True, "rsp": dispatch(sdk, func, req_json)})
             else:
                 self._json_reply(200, {"ok": False, "errmsg": "unknown admin api"})
         except Exception as e:
