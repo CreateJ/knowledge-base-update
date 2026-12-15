@@ -215,5 +215,66 @@ def task_records(task_id: int, status: str = "", limit: int = 500, offset: int =
     return {"total": total, "records": [dict(r) for r in rows]}
 
 
+# ---------- 专区调试模式 ----------
+class DebugOpenIn(BaseModel):
+    debug_token: str
+
+
+@app.post("/api/debug/open")
+def debug_open(body: DebugOpenIn):
+    """开启调试模式：先调应用侧 open_debug_mode，再让专区程序调 SDK spec_open_debug_mode。"""
+    program_id = config.KB_PROGRAM_ID
+    if not program_id:
+        raise HTTPException(400, "未配置 KB_PROGRAM_ID")
+    if not body.debug_token.strip():
+        raise HTTPException(400, "debug_token 不能为空")
+    client = get_client()
+    try:
+        r1 = client.debug_open(program_id, body.debug_token.strip())
+    except WeComError as e:
+        raise HTTPException(502, f"open_debug_mode 失败: {e}")
+
+    # 第二步：通知专区程序调 SDK spec_open_debug_mode
+    sdk_result = {"skipped": True, "reason": "未配置 ZONE_PROGRAM_URL/ZONE_ADMIN_TOKEN"}
+    if config.ZONE_PROGRAM_URL and config.ZONE_ADMIN_TOKEN:
+        try:
+            import requests as _req
+            resp = _req.post(
+                f"{config.ZONE_PROGRAM_URL}/_admin/debug_open",
+                json={
+                    "debug_token": body.debug_token.strip(),
+                    "access_token": client.get_token(),
+                },
+                headers={"X-Admin-Token": config.ZONE_ADMIN_TOKEN},
+                timeout=15,
+            )
+            sdk_result = resp.json()
+        except Exception as e:
+            sdk_result = {"ok": False, "errmsg": str(e)}
+    return {"app_side": r1, "sdk_side": sdk_result}
+
+
+@app.post("/api/debug/close")
+def debug_close():
+    program_id = config.KB_PROGRAM_ID
+    if not program_id:
+        raise HTTPException(400, "未配置 KB_PROGRAM_ID")
+    try:
+        return get_client().debug_close(program_id)
+    except WeComError as e:
+        raise HTTPException(502, str(e))
+
+
+@app.get("/api/debug/status")
+def debug_status():
+    program_id = config.KB_PROGRAM_ID
+    if not program_id:
+        raise HTTPException(400, "未配置 KB_PROGRAM_ID")
+    try:
+        return get_client().debug_status(program_id)
+    except WeComError as e:
+        raise HTTPException(502, str(e))
+
+
 # 静态资源
 app.mount("/static", StaticFiles(directory=str(config.STATIC_DIR)), name="static")

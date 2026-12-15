@@ -16,7 +16,11 @@ from wwspecapisdk import (  # noqa: E402
     WWToSpecHTTPReqDecoder,
     WWToSpecHTTPRspConstructor,
     ChatDataSDK,
+    spec_open_debug_mode,
 )
+
+# 管理端点口令：用于 /_admin/* 调试管理接口，与企微业务请求隔离
+ADMIN_TOKEN = os.environ.get("SPEC_ADMIN_TOKEN", "")
 
 # 专区程序运行所需的企业/应用上下文。
 # corpid/agentid 也可以从每次请求的 decoder 中获取（get_corpid/get_agentid），
@@ -64,6 +68,10 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(b'{"status":"ok"}')
 
     def do_POST(self):
+        # 管理端点：SDK 调试模式开关（不走企微验签，靠 ADMIN_TOKEN 保护）
+        if self.path.startswith("/_admin/"):
+            self._handle_admin()
+            return
         body = self._read_body()
         # headers 需要 list[tuple] 格式
         headers = list(self.headers.items())
@@ -106,6 +114,35 @@ class Handler(BaseHTTPRequestHandler):
             except Exception:
                 self.send_response(500)
                 self.end_headers()
+
+    def _handle_admin(self):
+        if not ADMIN_TOKEN or self.headers.get("X-Admin-Token") != ADMIN_TOKEN:
+            self.send_response(403)
+            self.end_headers()
+            return
+        body = self._read_body()
+        try:
+            payload = json.loads(body.decode("utf-8") or "{}")
+        except ValueError:
+            payload = {}
+        try:
+            if self.path == "/_admin/debug_open":
+                ok = spec_open_debug_mode(payload.get("debug_token", ""), payload.get("access_token", ""))
+                result = {"ok": bool(ok)}
+            else:
+                result = {"ok": False, "errmsg": "unknown admin api"}
+            self._json_reply(200, result)
+        except Exception as e:
+            traceback.print_exc()
+            self._json_reply(500, {"ok": False, "errmsg": str(e)})
+
+    def _json_reply(self, code: int, obj: dict):
+        data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def _reply(self, headers: dict, encoded_body: str, code: int = 200):
         self.send_response(code)

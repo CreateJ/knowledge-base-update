@@ -97,6 +97,22 @@
       <div id="qMsg"></div>
       <div id="qPreview" class="tree-preview hidden" style="margin-top:12px;"></div>
     </div>
+    <div class="panel">
+      <h2>专区调试模式</h2>
+      <p class="muted">调试模式下企微请求转发到你的专区程序服务器（无需上传镜像）。开启需要两步都成功：应用侧 API + 专区程序 SDK。</p>
+      <div class="row">
+        <div>
+          <label>调试凭证 debug_token（管理端「调试-调试凭证」获取，3 天有效）</label>
+          <input type="text" id="dbgToken" placeholder="调试凭证">
+        </div>
+        <div style="display:flex; align-items:flex-end; gap:8px;">
+          <button class="btn" onclick="debugOpen()">开启调试</button>
+          <button class="btn ghost" onclick="debugClose()">关闭调试</button>
+          <button class="btn ghost" onclick="debugStatus()">查状态</button>
+        </div>
+      </div>
+      <div id="dbgMsg"></div>
+    </div>
   </section>
 
   <!-- ============ Tab: 导入 ============ -->
@@ -557,6 +573,31 @@ async function quickSync() {
     msg('qMsg', `任务已创建 task_id=${sy.task_id}（tree ${tr.tree_id} / tpl ${t.id}）`);
     document.querySelector('nav button[data-tab="tasks"]').click();
   } catch (e) { msg('qMsg', e.message, false); }
+}
+
+// ---------- debug mode ----------
+async function debugOpen() {
+  const t = $('dbgToken').value.trim();
+  if (!t) { msg('dbgMsg', '请先粘贴调试凭证', false); return; }
+  try {
+    const r = await api('/api/debug/open', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({debug_token: t})
+    });
+    msg('dbgMsg', '应用侧: ' + JSON.stringify(r.app_side) + ' | SDK侧: ' + JSON.stringify(r.sdk_side));
+  } catch (e) { msg('dbgMsg', e.message, false); }
+}
+async function debugClose() {
+  try {
+    const r = await api('/api/debug/close', {method: 'POST'});
+    msg('dbgMsg', '关闭结果: ' + JSON.stringify(r));
+  } catch (e) { msg('dbgMsg', e.message, false); }
+}
+async function debugStatus() {
+  try {
+    const r = await api('/api/debug/status');
+    msg('dbgMsg', '调试状态: ' + JSON.stringify(r) + '（debug_mode_status: 1=关闭 2=开启）');
+  } catch (e) { msg('dbgMsg', e.message, false); }
 }
 
 // ---------- init ----------

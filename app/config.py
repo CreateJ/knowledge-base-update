@@ -22,6 +22,10 @@ KB_PROGRAM_ID = _get("KB_PROGRAM_ID")
 KB_ABILITY_ID = _get("KB_ABILITY_ID")
 KB_CALL_ASYNC = _get("KB_CALL_ASYNC", "0") == "1"
 
+# 专区程序部署地址（调试模式下企微转发请求到这里）及管理口令
+ZONE_PROGRAM_URL = _get("ZONE_PROGRAM_URL", "").rstrip("/")
+ZONE_ADMIN_TOKEN = _get("ZONE_ADMIN_TOKEN", "")
+
 SYNC_BATCH_SIZE = int(_get("SYNC_BATCH_SIZE", "200"))
 KB_DRY_RUN = _get("KB_DRY_RUN", "0") == "1"
 

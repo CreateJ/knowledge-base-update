@@ -115,6 +115,28 @@ class WxClient:
             {"kb_id": kb_id, "doc_id_list": doc_id_list},
         )
 
+    # ---------- 专区调试模式 ----------
+    def debug_open(self, program_id: str, debug_token: str) -> dict:
+        return self.post(
+            config.WECHAT_API_BASE,
+            "/cgi-bin/chatdata/open_debug_mode",
+            {"program_id": program_id, "debug_token": debug_token},
+        )
+
+    def debug_close(self, program_id: str) -> dict:
+        return self.post(
+            config.WECHAT_API_BASE,
+            "/cgi-bin/chatdata/close_debug_mode",
+            {"program_id": program_id},
+        )
+
+    def debug_status(self, program_id: str) -> dict:
+        return self.post(
+            config.WECHAT_API_BASE,
+            "/cgi-bin/chatdata/check_debug_mode",
+            {"program_id": program_id},
+        )
+
 
 _client: WxClient | None = None
 _client_lock = threading.Lock()
