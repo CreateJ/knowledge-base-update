@@ -11,28 +11,29 @@ from urllib.parse import urlparse, parse_qs, urlencode, urlunparse
 PAGE_ID_PLACEHOLDER = "{page_id}"
 
 
+def normalize_url_template(url: str) -> str:
+    """把任意 smartpage 链接（含真实 p 值或 {page_id} 占位符）归一化为模板。
+
+    - 去掉 version / platform 等一次性参数
+    - 删除所有 p / page_id 参数，最后统一追加一个 p={page_id}
+    """
+    url = url.strip()
+    if not url:
+        raise ValueError("url 不能为空")
+
+    parsed = urlparse(url)
+    qs = parse_qs(parsed.query, keep_blank_values=True)
+    for drop in ("version", "platform", "p", "page_id", "P"):
+        qs.pop(drop, None)
+    items = [(k, v) for k, vs in qs.items() for v in vs]
+    items.append(("p", PAGE_ID_PLACEHOLDER))
+    new_query = urlencode(items).replace("%7Bpage_id%7D", PAGE_ID_PLACEHOLDER)
+    return urlunparse(parsed._replace(query=new_query))
+
+
 def parse_sample_url(sample_url: str) -> str:
     """把一个实际 smartpage 链接转成模板（p= 参数值替换为 {page_id}）。"""
-    sample_url = sample_url.strip()
-    if not sample_url:
-        raise ValueError("sample_url 不能为空")
-
-    parsed = urlparse(sample_url)
-    qs = parse_qs(parsed.query, keep_blank_values=True)
-
-    if "p" in qs:
-        qs["p"] = [PAGE_ID_PLACEHOLDER]
-        # 去掉一次性客户端参数，保留链接稳定打开所需的部分
-        for drop in ("version", "platform"):
-            qs.pop(drop, None)
-        new_query = urlencode(qs, doseq=True).replace(
-            "%7Bpage_id%7D", PAGE_ID_PLACEHOLDER
-        )
-        return urlunparse(parsed._replace(query=new_query))
-
-    # 没有 p= 参数：尝试在路径末尾追加 ?p={page_id}
-    sep = "&" if parsed.query else "?"
-    return f"{sample_url}{sep}p={PAGE_ID_PLACEHOLDER}"
+    return normalize_url_template(sample_url)
 
 
 def render_url(template: str, page_id: str) -> str:

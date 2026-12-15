@@ -102,13 +102,6 @@ class Handler(BaseHTTPRequestHandler):
     def _corp_call(self):
         data = self.req_decode.get_data() or ""
         input_data = json.loads(data) if data else {}
-        corp_call_data = input_data.get("input", {})
-        if isinstance(corp_call_data, str):
-            corp_call_data = json.loads(corp_call_data)
-
-        func = corp_call_data.get("func", "")
-        func_req = corp_call_data.get("func_req", {})
-        spec_log_info(f"func={func} func_req={json.dumps(func_req, ensure_ascii=False)[:500]}")
 
         corpid = self.req_decode.get_corpid()
         agentid = self.req_decode.get_agentid()
@@ -117,6 +110,18 @@ class Handler(BaseHTTPRequestHandler):
 
         sdk = ChatDataSDK(corpid, agentid, ability_id, job_info or "")
         sdk.set_req_id(self.req_decode.get_req_id())
+
+        # 两种 request_data 格式都兼容：
+        # 1. 官方 demo 格式 {"input": {"func": "<方法>", "func_req": {...}}}
+        # 2. 管理端输入协议即接口原始请求体，此时用 ability_id 作为 SDK 方法名
+        corp_call_data = input_data.get("input")
+        if isinstance(corp_call_data, dict) and corp_call_data.get("func"):
+            func = corp_call_data.get("func", "")
+            func_req = corp_call_data.get("func_req", {})
+        else:
+            func = ability_id
+            func_req = input_data
+        spec_log_info(f"func={func} func_req={json.dumps(func_req, ensure_ascii=False)[:500]}")
 
         # 异步调用：先回空包，再通过 program_async_job_call_back 上报结果
         is_async = self.req_decode.get_is_async()

@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import config, db
-from .links import parse_sample_url, extract_page_id_from_url
+from .links import parse_sample_url, normalize_url_template, extract_page_id_from_url
 from .sync import create_task, start_task
 from .tree import parse_tree, Node
 from .wecom import get_client, WeComError
@@ -106,12 +106,13 @@ class TemplateIn(BaseModel):
 def create_template(body: TemplateIn):
     template = body.url_template.strip()
     if not template and body.sample_url.strip():
-        try:
-            template = parse_sample_url(body.sample_url)
-        except ValueError as e:
-            raise HTTPException(400, str(e))
+        template = body.sample_url.strip()
     if not template:
         raise HTTPException(400, "需要 sample_url 或 url_template")
+    try:
+        template = normalize_url_template(template)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     cur = db.execute(
         "INSERT INTO link_templates (name, url_template, sample_url, created_at) VALUES (?, ?, ?, ?)",
         (body.name, template, body.sample_url, db.now()),

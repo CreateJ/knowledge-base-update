@@ -73,10 +73,9 @@ class WxClient:
         """
         if not config.KB_PROGRAM_ID or not config.KB_ABILITY_ID:
             raise WeComError(-1, "未配置 KB_PROGRAM_ID / KB_ABILITY_ID")
-        # 官方协议：request_data = {"input": {"func": <sdk方法>, "func_req": <接口参数>}}
-        request_data = json.dumps(
-            {"input": {"func": api, "func_req": body}}, ensure_ascii=False
-        )
+        # request_data 即 SDK 接口原始请求体，与管理端配置的输入协议一致；
+        # 专区程序按 ability_id 决定调哪个 SDK 方法
+        request_data = json.dumps(body, ensure_ascii=False)
         payload = {
             "program_id": config.KB_PROGRAM_ID,
             "ability_id": config.KB_ABILITY_ID,
@@ -108,9 +107,9 @@ class WxClient:
 
     def kb_add_docs(self, kb_id: str, doc_list: list[dict], kb_name: str = "") -> dict:
         """doc_list 每项: {doc_name, type:101, web_url} 或 {doc_name, online_docid}"""
+        # 与管理端输入协议模板保持一致：只含 kb_name + doc_list
         body = {
             "kb_name": kb_name or kb_id,
-            "kb_id": kb_id,
             "doc_list": doc_list,
         }
         return self.call_program("knowledge_base_add_doc", body)
