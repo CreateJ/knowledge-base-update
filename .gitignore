@@ -1,0 +1,6 @@
+.venv/
+.env
+kb_sync.db
+__pycache__/
+*.pyc
+.DS_Store

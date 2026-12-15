@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>知识库链接同步</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, "PingFang SC", sans-serif; margin: 0; background: #f5f6f8; color: #222; }
+  header { background: #1f2937; color: #fff; padding: 12px 24px; display: flex; align-items: center; gap: 16px; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .badge { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: #374151; }
+  .badge.ok { background: #166534; }
+  .badge.warn { background: #92400e; }
+  nav { display: flex; gap: 4px; padding: 0 24px; background: #fff; border-bottom: 1px solid #e5e7eb; }
+  nav button { border: 0; background: none; padding: 12px 16px; cursor: pointer; font-size: 14px; color: #4b5563; border-bottom: 2px solid transparent; }
+  nav button.active { color: #2563eb; border-bottom-color: #2563eb; font-weight: 600; }
+  main { max-width: 1100px; margin: 20px auto; padding: 0 16px; }
+  .panel { background: #fff; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,.08); padding: 20px; margin-bottom: 20px; }
+  .panel h2 { font-size: 15px; margin: 0 0 14px; }
+  label { display: block; font-size: 13px; color: #6b7280; margin: 10px 0 4px; }
+  input[type=text], input[type=file], textarea, select {
+    width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; font-family: inherit;
+  }
+  textarea { min-height: 180px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .row { display: flex; gap: 12px; }
+  .row > * { flex: 1; }
+  button.btn { background: #2563eb; color: #fff; border: 0; padding: 8px 18px; border-radius: 6px; cursor: pointer; font-size: 13px; }
+  button.btn:disabled { background: #93c5fd; cursor: not-allowed; }
+  button.ghost { background: #fff; color: #374151; border: 1px solid #d1d5db; }
+  button.danger { background: #dc2626; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 10px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #f3f4f6; vertical-align: top; }
+  th { color: #6b7280; font-weight: 500; background: #f9fafb; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; }
+  .tag.success, .tag.done { background: #dcfce7; color: #166534; }
+  .tag.rejected { background: #fef3c7; color: #92400e; }
+  .tag.failed { background: #fee2e2; color: #991b1b; }
+  .tag.skipped, .tag.pending { background: #e5e7eb; color: #4b5563; }
+  .tag.dry_run { background: #dbeafe; color: #1e40af; }
+  .tag.partial { background: #fef3c7; color: #92400e; }
+  .tag.running { background: #dbeafe; color: #1e40af; }
+  .muted { color: #9ca3af; font-size: 12px; }
+  .tree-preview { font-family: ui-monospace, Menlo, monospace; font-size: 12px; max-height: 320px; overflow: auto; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 10px; white-space: pre-wrap; }
+  .hidden { display: none; }
+  .msg { padding: 8px 12px; border-radius: 6px; font-size: 13px; margin-top: 10px; }
+  .msg.ok { background: #dcfce7; color: #166534; }
+  .msg.err { background: #fee2e2; color: #991b1b; }
+</style>
+</head>
+<body>
+<header>
+  <h1>知识库链接同步</h1>
+  <span id="cfgBadge" class="badge">配置检测中…</span>
+</header>
+<nav>
+  <button data-tab="quick" class="active">快速同步</button>
+  <button data-tab="import">目录树管理</button>
+  <button data-tab="templates">链接模板</button>
+  <button data-tab="sync">发起同步</button>
+  <button data-tab="tasks">任务记录</button>
+</nav>
+<main>
+  <!-- ============ Tab: 快速同步 ============ -->
+  <section id="tab-quick">
+    <div class="panel">
+      <h2>快速同步</h2>
+      <p class="muted">输入文档链接（不含 p= 参数）、知识集 ID、内容块 JSON，自动提取每个块的 id 拼接 <code>&p={id}</code> 后批量加入知识集。</p>
+      <div class="row">
+        <div>
+          <label>智能文档链接（不含 p=）</label>
+          <input type="text" id="qBaseUrl" placeholder="https://doc.weixin.qq.com/smartpage/a1_xxx?...&platform=win">
+        </div>
+        <div>
+          <label>知识集 kb_id</label>
+          <input type="text" id="qKbId" placeholder="知识集 ID">
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>内容块 JSON（或上传文件）</label>
+          <input type="file" id="qFile" accept=".json">
+        </div>
+        <div>
+          <label>知识集名称（仅展示用，可空）</label>
+          <input type="text" id="qKbName">
+        </div>
+      </div>
+      <textarea id="qJson" placeholder='[{"id":"sqHqiB","type":5,"props":{"title":{"text":"印前审批操作"}},"children":[...]}]'></textarea>
+      <div style="margin-top:12px; display:flex; gap:8px; align-items:center;">
+        <button class="btn ghost" onclick="quickPreview()">预览链接</button>
+        <button class="btn" onclick="quickSync()">执行同步</button>
+        <label style="display:flex; align-items:center; gap:6px; margin:0;">
+          <input type="checkbox" id="qDryRun" style="width:auto;"> Dry-run
+        </label>
+      </div>
+      <div id="qMsg"></div>
+      <div id="qPreview" class="tree-preview hidden" style="margin-top:12px;"></div>
+    </div>
+  </section>
+
+  <!-- ============ Tab: 导入 ============ -->
+  <section id="tab-import" class="hidden">
+    <div class="panel">
+      <h2>导入知识库目录树</h2>
+      <div class="row">
+        <div>
+          <label>树名称</label>
+          <input type="text" id="treeName" placeholder="例如：印前审批操作">
+        </div>
+        <div>
+          <label>或上传 JSON 文件</label>
+          <input type="file" id="treeFile" accept=".json">
+        </div>
+      </div>
+      <label>树 JSON（支持嵌套 children / 扁平 parent_id 列表 / path 路径式）</label>
+      <textarea id="treeJson" placeholder='[{"title":"印前审批操作","page_id":"sqHqiB","children":[...]}]'></textarea>
+      <div style="margin-top:12px; display:flex; gap:8px;">
+        <button class="btn" onclick="importTree()">解析并保存</button>
+        <button class="btn ghost" onclick="document.getElementById('treeJson').value=''">清空</button>
+      </div>
+      <div id="importMsg"></div>
+    </div>
+    <div class="panel">
+      <h2>已导入的树</h2>
+      <table id="treeTable"><thead><tr><th>ID</th><th>名称</th><th>节点数</th><th>时间</th><th>操作</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="panel hidden" id="nodePanel">
+      <h2>节点预览 <span class="muted" id="nodeTotal"></span></h2>
+      <div class="tree-preview" id="nodePreview"></div>
+    </div>
+  </section>
+
+  <!-- ============ Tab: 模板 ============ -->
+  <section id="tab-templates" class="hidden">
+    <div class="panel">
+      <h2>新增链接模板</h2>
+      <p class="muted">粘贴任意一个该智能文档的 smartpage 链接即可，程序会自动提取 a1_ 前缀和 scode，生成 <code>{page_id}</code> 占位模板。</p>
+      <div class="row">
+        <div>
+          <label>模板名称</label>
+          <input type="text" id="tplName" placeholder="例如：印前审批操作">
+        </div>
+        <div>
+          <label>示例链接</label>
+          <input type="text" id="tplSample" placeholder="https://doc.weixin.qq.com/smartpage/a1_xxx?...&p=sqHqiB">
+        </div>
+      </div>
+      <label>或直接填写 URL 模板（含 {page_id}）</label>
+      <input type="text" id="tplRaw" placeholder="https://doc.weixin.qq.com/smartpage/a1_xxx?scode=yyy&p={page_id}">
+      <div style="margin-top:12px;">
+        <button class="btn" onclick="createTemplate()">保存模板</button>
+      </div>
+      <div id="tplMsg"></div>
+    </div>
+    <div class="panel">
+      <h2>模板列表</h2>
+      <table id="tplTable"><thead><tr><th>ID</th><th>名称</th><th>URL 模板</th><th>操作</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="panel">
+      <h2>链接预览</h2>
+      <div class="row">
+        <div>
+          <label>模板</label>
+          <select id="pvTpl"></select>
+        </div>
+        <div>
+          <label>page_id</label>
+          <input type="text" id="pvPageId" placeholder="sqHqiB">
+        </div>
+      </div>
+      <div style="margin-top:10px;">
+        <button class="btn ghost" onclick="previewLink()">生成</button>
+      </div>
+      <div id="pvResult" class="muted" style="margin-top:8px; word-break:break-all;"></div>
+    </div>
+  </section>
+
+  <!-- ============ Tab: 同步 ============ -->
+  <section id="tab-sync" class="hidden">
+    <div class="panel">
+      <h2>发起同步</h2>
+      <div class="row">
+        <div>
+          <label>目录树</label>
+          <select id="syncTree"></select>
+        </div>
+        <div>
+          <label>链接模板</label>
+          <select id="syncTpl"></select>
+        </div>
+      </div>
+      <div class="row">
+        <div>
+          <label>知识集 kb_id</label>
+          <input type="text" id="syncKbId" placeholder="从 /api/kb/list 获取">
+        </div>
+        <div>
+          <label>知识集名称（仅展示用）</label>
+          <input type="text" id="syncKbName">
+        </div>
+      </div>
+      <label style="display:flex; align-items:center; gap:6px;">
+        <input type="checkbox" id="syncDryRun" style="width:auto;"> Dry-run（只生成 payload，不调用写接口）
+      </label>
+      <div style="margin-top:12px; display:flex; gap:8px;">
+        <button class="btn" onclick="startSync()">开始同步</button>
+        <button class="btn ghost" onclick="loadKbList()">拉取知识集列表</button>
+      </div>
+      <div id="syncMsg"></div>
+    </div>
+    <div class="panel">
+      <h2>知识集列表</h2>
+      <div id="kbListBox" class="muted">点击「拉取知识集列表」加载（需要已配置 CORPID/CORPSECRET）</div>
+    </div>
+  </section>
+
+  <!-- ============ Tab: 任务 ============ -->
+  <section id="tab-tasks" class="hidden">
+    <div class="panel">
+      <h2>同步任务</h2>
+      <table id="taskTable"><thead><tr><th>ID</th><th>kb_id</th><th>状态</th><th>进度</th><th>成功/拒绝/失败/跳过</th><th>说明</th><th>时间</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="panel">
+      <h2>任务明细 <span class="muted" id="recTaskId"></span></h2>
+      <div class="row">
+        <div>
+          <label>按状态过滤</label>
+          <select id="recStatus">
+            <option value="">全部</option>
+            <option value="success">success</option>
+            <option value="rejected">rejected</option>
+            <option value="failed">failed</option>
+            <option value="skipped">skipped</option>
+            <option value="dry_run">dry_run</option>
+            <option value="pending">pending</option>
+          </select>
+        </div>
+        <div style="display:flex; align-items:flex-end;">
+          <button class="btn ghost" onclick="loadRecords()">查询</button>
+        </div>
+      </div>
+      <table id="recTable"><thead><tr><th>ID</th><th>名称</th><th>链接</th><th>状态</th><th>错误</th></tr></thead><tbody></tbody></table>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let currentTaskId = null;
+let pollTimer = null;
+
+// ---------- tabs ----------
+document.querySelectorAll('nav button').forEach(b => {
+  b.onclick = () => {
+    document.querySelectorAll('nav button').forEach(x => x.classList.remove('active'));
+    document.querySelectorAll('main section').forEach(x => x.classList.add('hidden'));
+    b.classList.add('active');
+    $('tab-' + b.dataset.tab).classList.remove('hidden');
+    if (b.dataset.tab === 'tasks') { loadTasks(); }
+    if (b.dataset.tab === 'sync') { refreshSyncSelects(); }
+  };
+});
+
+function msg(id, text, ok=true) {
+  const el = $(id);
+  el.className = 'msg ' + (ok ? 'ok' : 'err');
+  el.textContent = text;
+}
+
+async function api(path, opts) {
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.detail || r.statusText);
+  return data;
+}
+
+// ---------- config ----------
+(async function checkCfg() {
+  try {
+    const c = await api('/api/config/status');
+    const badge = $('cfgBadge');
+    if (c.corpid_set && c.corpsecret_set) {
+      badge.textContent = '企微已配置'; badge.classList.add('ok');
+    } else {
+      badge.textContent = '未配置 CORPID/CORPSECRET'; badge.classList.add('warn');
+    }
+    if (c.kb_dry_run) badge.textContent += '（全局 dry-run）';
+  } catch (e) {
+    $('cfgBadge').textContent = '配置检测失败';
+  }
+})();
+
+// ---------- trees ----------
+$('treeFile').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  $('treeJson').value = await f.text();
+};
+
+async function importTree() {
+  const name = $('treeName').value.trim() || '未命名树';
+  let data;
+  try { data = JSON.parse($('treeJson').value); }
+  catch (e) { msg('importMsg', 'JSON 格式错误: ' + e.message, false); return; }
+  try {
+    const r = await api('/api/trees', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({name, data})
+    });
+    msg('importMsg', `已保存 tree_id=${r.tree_id}，共 ${r.node_count} 个节点`);
+    loadTrees(); loadTemplates();
+  } catch (e) { msg('importMsg', e.message, false); }
+}
+
+async function loadTrees() {
+  const trees = await api('/api/trees');
+  const ssel = $('syncTree'); ssel.innerHTML = '';
+  const tb = document.querySelector('#treeTable tbody');
+  tb.innerHTML = '';
+  for (const t of trees) {
+    ssel.add(new Option(`${t.id} - ${t.name} (${t.node_count})`, t.id));
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${t.id}</td><td>${t.name}</td><td>${t.node_count}</td>
+      <td>${new Date(t.created_at*1000).toLocaleString()}</td>
+      <td><button class="btn ghost" onclick="showNodes(${t.id},'${t.name}')">预览</button></td>`;
+    tb.appendChild(tr);
+  }
+}
+
+async function showNodes(treeId, name) {
+  $('nodePanel').classList.remove('hidden');
+  const d = await api(`/api/trees/${treeId}/nodes?limit=300`);
+  $('nodeTotal').textContent = `（${d.total} 个节点，显示前 ${d.nodes.length}）`;
+  const lines = d.nodes.map(n =>
+    '  '.repeat(n.depth) + '• ' + (n.title || n.node_path || n.node_key) +
+    (n.page_id ? `  [p=${n.page_id}]` : '  [无 page_id]')
+  );
+  $('nodePreview').textContent = lines.join('\n') || '（空）';
+}
+
+// ---------- templates ----------
+async function createTemplate() {
+  const body = {
+    name: $('tplName').value.trim() || '未命名模板',
+    sample_url: $('tplSample').value.trim(),
+    url_template: $('tplRaw').value.trim(),
+  };
+  try {
+    const r = await api('/api/templates', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    msg('tplMsg', '已保存，模板：' + r.url_template);
+    loadTemplates(); refreshSyncSelects();
+  } catch (e) { msg('tplMsg', e.message, false); }
+}
+
+async function loadTemplates() {
+  const tpls = await api('/api/templates');
+  const tb = document.querySelector('#tplTable tbody');
+  tb.innerHTML = '';
+  const sel = $('pvTpl'); sel.innerHTML = '';
+  const ssel = $('syncTpl'); ssel.innerHTML = '';
+  for (const t of tpls) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${t.id}</td><td>${t.name}</td>
+      <td style="word-break:break-all;max-width:420px;">${t.url_template}</td>
+      <td><button class="btn danger" style="padding:4px 10px;" onclick="delTemplate(${t.id})">删</button></td>`;
+    tb.appendChild(tr);
+    sel.add(new Option(`${t.id} - ${t.name}`, t.id));
+    ssel.add(new Option(`${t.id} - ${t.name}`, t.id));
+  }
+}
+
+async function delTemplate(id) {
+  if (!confirm('删除该模板？')) return;
+  await api('/api/templates/' + id, {method:'DELETE'});
+  loadTemplates();
+}
+
+async function previewLink() {
+  const tpl = $('pvTpl');
+  const tpls = await api('/api/templates');
+  const t = tpls.find(x => x.id == tpl.value);
+  if (!t) { $('pvResult').textContent = '请先选择模板'; return; }
+  try {
+    const r = await api('/api/templates/preview', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({url_template: t.url_template, page_id: $('pvPageId').value.trim()})
+    });
+    $('pvResult').textContent = r.url;
+  } catch (e) { $('pvResult').textContent = e.message; }
+}
+
+// ---------- sync ----------
+async function refreshSyncSelects() {
+  await loadTrees(); await loadTemplates();
+}
+
+async function loadKbList() {
+  $('kbListBox').textContent = '加载中…';
+  try {
+    const r = await api('/api/kb/list');
+    const list = r.list || [];
+    if (!list.length) { $('kbListBox').textContent = '返回为空（请确认知识集接口路径配置）'; return; }
+    $('kbListBox').innerHTML = '<table><thead><tr><th>kb_id</th><th>名称</th></tr></thead><tbody>' +
+      list.map(k => `<tr><td>${k.kb_id}</td><td>${k.kb_name || ''}</td></tr>`).join('') + '</tbody></table>';
+  } catch (e) {
+    $('kbListBox').textContent = '加载失败: ' + e.message;
+  }
+}
+
+async function startSync() {
+  const body = {
+    tree_id: parseInt($('syncTree').value),
+    template_id: parseInt($('syncTpl').value),
+    kb_id: $('syncKbId').value.trim(),
+    kb_name: $('syncKbName').value.trim(),
+    dry_run: $('syncDryRun').checked,
+  };
+  if (!body.tree_id || !body.template_id || !body.kb_id) {
+    msg('syncMsg', '请先选择树、模板并填写 kb_id', false); return;
+  }
+  try {
+    const r = await api('/api/sync', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    msg('syncMsg', '任务已创建 task_id=' + r.task_id);
+    currentTaskId = r.task_id;
+    document.querySelector('nav button[data-tab="tasks"]').click();
+  } catch (e) { msg('syncMsg', e.message, false); }
+}
+
+// ---------- tasks ----------
+async function loadTasks() {
+  const tasks = await api('/api/tasks');
+  const tb = document.querySelector('#taskTable tbody');
+  tb.innerHTML = '';
+  for (const t of tasks) {
+    const tr = document.createElement('tr');
+    const prog = `${t.success+t.rejected+t.failed+t.skipped}/${t.total}`;
+    tr.innerHTML = `<td>${t.id}</td><td>${t.kb_id}</td>
+      <td><span class="tag ${t.status}">${t.status}</span></td>
+      <td>${prog}</td>
+      <td>${t.success}/${t.rejected}/${t.failed}/${t.skipped}</td>
+      <td style="max-width:280px;">${t.message || ''}</td>
+      <td>${new Date(t.created_at*1000).toLocaleString()}</td>`;
+    tr.style.cursor = 'pointer';
+    tr.onclick = () => { currentTaskId = t.id; loadRecords(); };
+    tb.appendChild(tr);
+  }
+  // 轮询运行中的任务
+  const hasRunning = tasks.some(t => ['pending','running'].includes(t.status));
+  if (hasRunning && !pollTimer) {
+    pollTimer = setInterval(() => { loadTasks(); if (currentTaskId) loadRecords(); }, 3000);
+  } else if (!hasRunning && pollTimer) {
+    clearInterval(pollTimer); pollTimer = null;
+  }
+}
+
+async function loadRecords() {
+  if (!currentTaskId) { $('recTable tbody').innerHTML = '<tr><td colspan="5" class="muted">点击上方任务查看明细</td></tr>'; return; }
+  $('recTaskId').textContent = '— task ' + currentTaskId;
+  const status = $('recStatus').value;
+  const d = await api(`/api/tasks/${currentTaskId}/records?limit=500` + (status ? `&status=${status}` : ''));
+  const tb = document.querySelector('#recTable tbody');
+  tb.innerHTML = '';
+  for (const r of d.records) {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${r.id}</td><td>${r.doc_name || ''}</td>
+      <td style="word-break:break-all;max-width:360px;" class="muted">${r.web_url || ''}</td>
+      <td><span class="tag ${r.status}">${r.status}</span></td>
+      <td>${r.errcode ?? ''} ${r.errmsg || ''}</td>`;
+    tb.appendChild(tr);
+  }
+  if (!d.records.length) tb.innerHTML = '<tr><td colspan="5" class="muted">暂无记录</td></tr>';
+}
+
+// ---------- quick sync ----------
+$('qFile').onchange = async e => {
+  const f = e.target.files[0];
+  if (f) $('qJson').value = await f.text();
+};
+
+// 递归提取所有 "id" 字段（保留文档顺序、去重）
+function extractIds(obj, out = [], seen = new Set()) {
+  if (Array.isArray(obj)) {
+    for (const item of obj) extractIds(item, out, seen);
+  } else if (obj && typeof obj === 'object') {
+    if (typeof obj.id === 'string' && obj.id && !seen.has(obj.id)) {
+      seen.add(obj.id);
+      out.push({id: obj.id, title: (obj.props && obj.props.title && obj.props.title.text) || ''});
+    }
+    for (const k of Object.keys(obj)) {
+      if (k !== 'id') extractIds(obj[k], out, seen);
+    }
+  }
+  return out;
+}
+
+// base url -> "...&p={page_id}" 形式的模板
+function buildTemplate(base) {
+  let b = base.trim().replace(/[?&]+$/, '');
+  const sep = b.includes('?') ? '&' : '?';
+  return b + sep + 'p={page_id}';
+}
+
+function quickItems() {
+  const base = $('qBaseUrl').value.trim();
+  const kbId = $('qKbId').value.trim();
+  if (!base || !kbId) throw new Error('请填写文档链接和知识集 kb_id');
+  let data;
+  try { data = JSON.parse($('qJson').value); }
+  catch (e) { throw new Error('JSON 格式错误: ' + e.message); }
+  const items = extractIds(data);
+  if (!items.length) throw new Error('JSON 中未提取到任何 id');
+  const tpl = buildTemplate(base);
+  return {base, kbId, data, items, tpl};
+}
+
+function quickPreview() {
+  try {
+    const {items, tpl} = quickItems();
+    const lines = items.slice(0, 20).map(it =>
+      tpl.replace('{page_id}', it.id) + (it.title ? '   # ' + it.title : '')
+    );
+    $('qPreview').classList.remove('hidden');
+    $('qPreview').textContent =
+      `共 ${items.length} 个 id，模板：${tpl}\n\n` + lines.join('\n') +
+      (items.length > 20 ? `\n... 还有 ${items.length - 20} 条` : '');
+    msg('qMsg', `提取到 ${items.length} 个 id`);
+  } catch (e) { msg('qMsg', e.message, false); }
+}
+
+async function quickSync() {
+  let ctx;
+  try { ctx = quickItems(); }
+  catch (e) { msg('qMsg', e.message, false); return; }
+  const {kbId, data, tpl} = ctx;
+  try {
+    const t = await api('/api/templates', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({name: 'quick-' + Date.now(), url_template: tpl})
+    });
+    const treeName = (kbId || 'kb') + '-' + new Date().toLocaleString();
+    const tr = await api('/api/trees', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({name: treeName, data})
+    });
+    const sy = await api('/api/sync', {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({
+        tree_id: tr.tree_id, template_id: t.id, kb_id: kbId,
+        kb_name: $('qKbName').value.trim(), dry_run: $('qDryRun').checked
+      })
+    });
+    msg('qMsg', `任务已创建 task_id=${sy.task_id}（tree ${tr.tree_id} / tpl ${t.id}）`);
+    document.querySelector('nav button[data-tab="tasks"]').click();
+  } catch (e) { msg('qMsg', e.message, false); }
+}
+
+// ---------- init ----------
+refreshSyncSelects();
+loadTasks();
+</script>
+</body>
+</html>
