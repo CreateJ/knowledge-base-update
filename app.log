@@ -1,25 +1,5 @@
-INFO:     Started server process [83541]
+INFO:     Started server process [93327]
 INFO:     Waiting for application startup.
 INFO:     Application startup complete.
 INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
-INFO:     127.0.0.1:56893 - "GET /api/config/status HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57350 - "GET / HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57350 - "GET /api/config/status HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57367 - "GET /api/tasks HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57351 - "GET /api/trees HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57351 - "GET /api/templates HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57351 - "POST /api/templates HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57351 - "POST /api/trees HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57351 - "POST /api/sync HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57351 - "GET /api/tasks HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57351 - "GET /api/tasks HTTP/1.1" 200 OK
-INFO:     127.0.0.1:57351 - "GET /api/tasks/7/records?limit=500 HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59157 - "POST /api/debug/open HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59157 - "POST /api/templates HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59157 - "POST /api/trees HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59157 - "POST /api/sync HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59157 - "GET /api/tasks HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59157 - "GET /api/tasks HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59220 - "GET /api/tasks/7/records?limit=500 HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59220 - "GET /api/tasks/8/records?limit=500 HTTP/1.1" 200 OK
-INFO:     127.0.0.1:59453 - "GET /api/tasks/8/records?limit=500 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:60800 - "GET /api/config/status HTTP/1.1" 200 OK

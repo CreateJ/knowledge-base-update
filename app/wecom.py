@@ -107,9 +107,9 @@ class WxClient:
 
     def kb_add_docs(self, kb_id: str, doc_list: list[dict], kb_name: str = "") -> dict:
         """doc_list 每项: {doc_name, type:101, web_url} 或 {doc_name, online_docid}"""
-        # 与管理端输入协议模板保持一致：只含 kb_name + doc_list
+        # knowledge_base_add_doc 必填 kb_id（kb_name 是 create 接口的参数）
         body = {
-            "kb_name": kb_name or kb_id,
+            "kb_id": kb_id,
             "doc_list": doc_list,
         }
         return self.call_program("knowledge_base_add_doc", body)

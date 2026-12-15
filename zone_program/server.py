@@ -53,7 +53,7 @@ def dispatch(sdk, func: str, func_req) -> str:
     if func not in ALLOWED_FUNCS:
         return spec_make_internal_error_rsp_data(f"func not allowed: {func}")
     method = getattr(sdk, func)
-    req_json = func_req if isinstance(func_req, str) else json.dumps(func_req, ensure_ascii=False)
+    req_json = func_req if isinstance(func_req, str) else json.dumps(func_req)
     return method(req_json)
 
 
@@ -139,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
             report_sdk = ChatDataSDK(corpid, agentid, ability_id, job_info or "")
             report_sdk.set_req_id(self.req_decode.get_req_id())
             report_sdk.program_async_job_call_back(
-                json.dumps({"errcode": 0, "result": rsp}, ensure_ascii=False)
+                json.dumps({"errcode": 0, "result": rsp})
             )
         else:
             self.send_rsp(rsp)
@@ -185,10 +185,14 @@ class Handler(BaseHTTPRequestHandler):
                 func_req = payload.get("func_req", {})
                 corpid = payload.get("corpid") or os.environ.get("SPEC_CORPID", "")
                 agentid = payload.get("agentid") or os.environ.get("SPEC_AGENTID", "")
+                try:
+                    agentid = int(agentid)
+                except (TypeError, ValueError):
+                    agentid = 0
                 ability = payload.get("ability_id") or func
                 sdk = ChatDataSDK(corpid, agentid, ability, payload.get("job_info") or "")
                 req_json = (
-                    func_req if isinstance(func_req, str) else json.dumps(func_req, ensure_ascii=False)
+                    func_req if isinstance(func_req, str) else json.dumps(func_req)
                 )
                 self._json_reply(200, {"ok": True, "rsp": dispatch(sdk, func, req_json)})
             else:
