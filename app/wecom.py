@@ -73,8 +73,10 @@ class WxClient:
         """
         if not config.KB_PROGRAM_ID or not config.KB_ABILITY_ID:
             raise WeComError(-1, "未配置 KB_PROGRAM_ID / KB_ABILITY_ID")
-        # 管理端输入协议即 SDK 接口的原始请求体，request_data 直接传 body
-        request_data = json.dumps(body, ensure_ascii=False)
+        # 官方协议：request_data = {"input": {"func": <sdk方法>, "func_req": <接口参数>}}
+        request_data = json.dumps(
+            {"input": {"func": api, "func_req": body}}, ensure_ascii=False
+        )
         payload = {
             "program_id": config.KB_PROGRAM_ID,
             "ability_id": config.KB_ABILITY_ID,

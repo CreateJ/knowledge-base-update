@@ -5,17 +5,17 @@
 
 ## 请求/响应协议（自定义，需在管理端「能力」配置中保持一致）
 
-- 应用侧 `request_data`（JSON 字符串）：**即 SDK 接口的原始请求体**，
-  与管理端配置的输入协议一致。例（knowledge_base_add_doc）：
+- 应用侧 `request_data`（JSON 字符串，官方协议）：
   ```json
-  {"kb_name": "知识集名", "doc_list": [{"doc_name": "腾讯网", "type": 101, "web_url": "http://www.qq.com"}]}
+  {"input": {"func": "knowledge_base_add_doc", "func_req": {"kb_name": "知识集名", "doc_list": [{"doc_name": "腾讯网", "type": 101, "web_url": "http://www.qq.com"}]}}}
   ```
-- 专区程序返回 `response_data`：**SDK 接口的原始返回**，与输出协议一致。例：
+  `func` 为 SDK 方法名（白名单见 server.py `ALLOWED_FUNCS`），`func_req` 为该接口的参数对象。
+- 专区程序返回 `response_data`：**SDK 接口的原始返回**（JSON 字符串），与输出协议一致。例：
   ```json
   {"errcode": 0, "errmsg": "ok", "doc_list": [...], "rejected_item_list": [...]}
   ```
 
-`ability_id` 即 SDK 接口名（如 `knowledge_base_add_doc`），程序用它决定调哪个 SDK 方法。
+参考实现见同目录 `demoloadsdk.py`（官方示例）。
 
 ## 部署前准备
 

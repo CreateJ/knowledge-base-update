@@ -493,6 +493,32 @@ async function loadRecords() {
 }
 
 // ---------- quick sync ----------
+// 输入内容缓存到 localStorage，刷新不丢
+const QKEY = 'kb_quick_form';
+function saveQuickForm() {
+  try {
+    localStorage.setItem(QKEY, JSON.stringify({
+      base: $('qBaseUrl').value, kbId: $('qKbId').value,
+      kbName: $('qKbName').value, json: $('qJson').value,
+      dry: $('qDryRun').checked,
+    }));
+  } catch (e) { /* 配额超限等忽略 */ }
+}
+(function restoreQuickForm() {
+  try {
+    const d = JSON.parse(localStorage.getItem(QKEY) || '{}');
+    if (d.base) $('qBaseUrl').value = d.base;
+    if (d.kbId) $('qKbId').value = d.kbId;
+    if (d.kbName) $('qKbName').value = d.kbName;
+    if (d.json) $('qJson').value = d.json;
+    if (d.dry) $('qDryRun').checked = true;
+  } catch (e) {}
+  ['qBaseUrl','qKbId','qKbName','qJson','qDryRun'].forEach(id => {
+    $(id).addEventListener('input', saveQuickForm);
+    $(id).addEventListener('change', saveQuickForm);
+  });
+})();
+
 $('qFile').onchange = async e => {
   const f = e.target.files[0];
   if (f) $('qJson').value = await f.text();

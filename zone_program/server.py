@@ -1,7 +1,11 @@
 """专区程序入口：接收企微后台请求 → SDK 调用 → 加密回包。
 
+协议（与官方 demoloadsdk.py 示例一致）：
+  request_data = {"input": {"func": "<sdk方法名>", "func_req": {...接口参数...}}}
+  response_data = SDK 接口原始返回（JSON 字符串）
+
 依赖官方 SDK 文件 wwspecapisdk.so（与本文件同目录），
-以及 pycryptodome（SDK 依赖）。
+以及 pycryptodome、requests。
 """
 
 import json
@@ -15,21 +19,23 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from wwspecapisdk import (  # noqa: E402
     WWToSpecHTTPReqDecoder,
     WWToSpecHTTPRspConstructor,
+    WWToSpecRetryNotifyException,
     ChatDataSDK,
     spec_open_debug_mode,
+    spec_make_internal_error_rsp_data,
+    spec_log_info,
+    spec_log_error,
+    spec_log_debug,
 )
 
 # 管理端点口令：用于 /_admin/* 调试管理接口，与企微业务请求隔离
 ADMIN_TOKEN = os.environ.get("SPEC_ADMIN_TOKEN", "")
 
-# 专区程序运行所需的企业/应用上下文。
-# corpid/agentid 也可以从每次请求的 decoder 中获取（get_corpid/get_agentid），
-# 这里用环境变量做兜底。
-CORPID = os.environ.get("SPEC_CORPID", "")
-AGENTID = int(os.environ.get("SPEC_AGENTID", "0"))
+CORP_MODEL_CORP_CALL = 1
+CORP_MODEL_WEWORK_CALL = 2
 
-# 允许调用的 SDK 接口白名单（方法名以 wwspecapisdk.so 实际导出为准）
-ALLOWED_APIS = {
+# 允许调用的 SDK 接口（方法名以 wwspecapisdk.so 实际导出为准）
+ALLOWED_FUNCS = {
     "knowledge_base_list",
     "knowledge_base_detail",
     "knowledge_base_create",
@@ -37,112 +43,140 @@ ALLOWED_APIS = {
     "knowledge_base_remove_doc",
     "knowledge_base_modify_name",
     "knowledge_base_delete",
+    "sync_msg",
+    "echo",
 }
 
 
-def dispatch(api: str, body: dict, corpid: str, agentid: int, ability_id: str, job_info: str):
-    """调用 ChatDataSDK 对应接口，返回 (http_code, response_dict)。"""
-    if api not in ALLOWED_APIS:
-        return 400, {"errcode": -1, "errmsg": f"api not allowed: {api}"}
-    sdk = ChatDataSDK(corpid or CORPID, agentid or AGENTID, ability_id, job_info or "")
-    method = getattr(sdk, api)
-    req_json = json.dumps(body if body is not None else {}, ensure_ascii=False)
-    raw = method(req_json)  # 返回 JSON 字符串；失败抛异常
-    try:
-        data = json.loads(raw)
-    except (ValueError, TypeError):
-        data = {"raw": raw}
-    return 200, {"errcode": 0, "data": data}
+def dispatch(sdk, func: str, func_req) -> str:
+    """调用 ChatDataSDK 对应方法，返回 JSON 字符串。"""
+    if func not in ALLOWED_FUNCS:
+        return spec_make_internal_error_rsp_data(f"func not allowed: {func}")
+    method = getattr(sdk, func)
+    req_json = func_req if isinstance(func_req, str) else json.dumps(func_req, ensure_ascii=False)
+    return method(req_json)
 
 
 class Handler(BaseHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        self.req_decode = None
+        super().__init__(*args, **kwargs)
+
     def _read_body(self) -> bytes:
         length = int(self.headers.get("Content-Length") or 0)
         return self.rfile.read(length) if length else b""
 
     def do_GET(self):
         # 健康检查（不验签，方便探活）
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.end_headers()
-        self.wfile.write(b'{"status":"ok"}')
+        self._json_reply(200, {"status": "ok"})
 
     def do_POST(self):
         # 管理端点：SDK 调试模式开关（不走企微验签，靠 ADMIN_TOKEN 保护）
         if self.path.startswith("/_admin/"):
             self._handle_admin()
             return
+
         body = self._read_body()
-        # headers 需要 list[tuple] 格式
         headers = list(self.headers.items())
-
-        decoder = None
         try:
-            decoder = WWToSpecHTTPReqDecoder(headers, body.decode("utf-8", "replace"))
-        except Exception:
-            # 验签/解密失败：用异常 header 回包
-            try:
-                err_rsp = WWToSpecHTTPRspConstructor("")
-                hdrs = err_rsp.get_exception_header()
-                self._reply(hdrs, err_rsp.get_encoded_body())
-            except Exception:
-                self.send_response(400)
-                self.end_headers()
-            return
-
-        try:
-            request_data = decoder.get_data() or ""
-            payload = json.loads(request_data) if request_data else {}
-            # 输入协议为 {"input": {...}}，兼容裸 payload
-            if isinstance(payload, dict) and "input" in payload:
-                payload = payload["input"]
-            if isinstance(payload, str):
-                payload = json.loads(payload)
-            # ability_id 即 SDK 接口名（如 knowledge_base_add_doc）时直接用作 api
-            api = payload.get("api") or decoder.get_ability_id() or ""
-            # 输入协议即接口原始请求体：整个 payload 就是 body；
-            # 兼容 {"body": {...}} / {"params": {...}} 包装
-            if "body" in payload or "params" in payload:
-                req_body = payload.get("body", payload.get("params", {}))
+            self.req_decode = WWToSpecHTTPReqDecoder(headers, body.decode("utf-8", "replace"))
+            call_type = self.req_decode.get_call_type()
+            spec_log_info(
+                f"req call_type={call_type} corpid={self.req_decode.get_corpid()} "
+                f"agentid={self.req_decode.get_agentid()} ability={self.req_decode.get_ability_id()}"
+            )
+            if call_type == CORP_MODEL_CORP_CALL:
+                self._corp_call()
             else:
-                req_body = payload
-
-            corpid = decoder.get_corpid() or CORPID
-            agentid = decoder.get_agentid() or AGENTID
-            ability_id = decoder.get_ability_id()
-            job_info = decoder.get_job_info() or ""
-
-            code, result = dispatch(api, req_body, corpid, agentid, ability_id, job_info)
-            # 输出协议即 SDK 接口原始返回，直接透传
-            rsp_data = json.dumps(result, ensure_ascii=False)
-            rsp = WWToSpecHTTPRspConstructor(rsp_data)
-            self._reply(rsp.get_normal_header(), rsp.get_encoded_body(), code)
-        except Exception:
+                # 回调类请求（wework_call）暂不需要，回错误包
+                self.send_rsp(spec_make_internal_error_rsp_data("unsupported call_type"))
+        except WWToSpecRetryNotifyException as e:
+            spec_log_error(f"WWToSpecRetryNotifyException {e}")
+            self.send_retry_notify_rsp("", e.GetStatus())
+        except Exception as e:
+            spec_log_error(f"error {e}")
             traceback.print_exc()
-            try:
-                rsp = WWToSpecHTTPRspConstructor("")
-                self._reply(rsp.get_exception_header(), rsp.get_encoded_body(), 500)
-            except Exception:
-                self.send_response(500)
-                self.end_headers()
+            self.send_rsp(spec_make_internal_error_rsp_data(str(e)))
 
+    # ---------- 业务处理 ----------
+    def _corp_call(self):
+        data = self.req_decode.get_data() or ""
+        input_data = json.loads(data) if data else {}
+        corp_call_data = input_data.get("input", {})
+        if isinstance(corp_call_data, str):
+            corp_call_data = json.loads(corp_call_data)
+
+        func = corp_call_data.get("func", "")
+        func_req = corp_call_data.get("func_req", {})
+        spec_log_info(f"func={func} func_req={json.dumps(func_req, ensure_ascii=False)[:500]}")
+
+        corpid = self.req_decode.get_corpid()
+        agentid = self.req_decode.get_agentid()
+        ability_id = self.req_decode.get_ability_id()
+        job_info = self.req_decode.get_job_info()
+
+        sdk = ChatDataSDK(corpid, agentid, ability_id, job_info or "")
+        sdk.set_req_id(self.req_decode.get_req_id())
+
+        # 异步调用：先回空包，再通过 program_async_job_call_back 上报结果
+        is_async = self.req_decode.get_is_async()
+        if is_async:
+            self.send_rsp("")
+
+        try:
+            rsp = dispatch(sdk, func, func_req)
+        except Exception as e:
+            spec_log_error(f"dispatch error: {e}")
+            rsp = spec_make_internal_error_rsp_data(str(e))
+
+        if is_async:
+            report_sdk = ChatDataSDK(corpid, agentid, ability_id, job_info or "")
+            report_sdk.set_req_id(self.req_decode.get_req_id())
+            report_sdk.program_async_job_call_back(
+                json.dumps({"errcode": 0, "result": rsp}, ensure_ascii=False)
+            )
+        else:
+            self.send_rsp(rsp)
+
+    # ---------- 回包 ----------
+    def send_rsp(self, rsp_data: str):
+        rsp = WWToSpecHTTPRspConstructor(rsp_data)
+        rsp_header = rsp.get_normal_header()
+        rsp_body = rsp.get_encoded_body()
+        self.send_response(200)
+        for k, v in rsp_header.items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(rsp_body.encode("utf-8"))))
+        self.end_headers()
+        if rsp_body is not None:
+            self.wfile.write(rsp_body.encode("utf-8"))
+
+    def send_retry_notify_rsp(self, rsp_data: str, status: str = "1"):
+        rsp = WWToSpecHTTPRspConstructor(rsp_data)
+        rsp_header = rsp.get_retry_notify_header(status)
+        rsp_body = rsp.get_encoded_body()
+        self.send_response(200)
+        for k, v in rsp_header.items():
+            self.send_header(k, v)
+        self.send_header("Content-Length", str(len(rsp_body.encode("utf-8"))))
+        self.end_headers()
+        if rsp_body is not None:
+            self.wfile.write(rsp_body.encode("utf-8"))
+
+    # ---------- 管理端点 ----------
     def _handle_admin(self):
         if not ADMIN_TOKEN or self.headers.get("X-Admin-Token") != ADMIN_TOKEN:
-            self.send_response(403)
-            self.end_headers()
+            self._json_reply(403, {"ok": False, "errmsg": "forbidden"})
             return
-        body = self._read_body()
         try:
-            payload = json.loads(body.decode("utf-8") or "{}")
-        except ValueError:
-            payload = {}
-        try:
+            payload = json.loads(self._read_body().decode("utf-8") or "{}")
             if self.path == "/_admin/debug_open":
-                ok = spec_open_debug_mode(payload.get("debug_token", ""), payload.get("access_token", ""))
-                result = {"ok": bool(ok)}
+                ok = spec_open_debug_mode(
+                    payload.get("debug_token", ""), payload.get("access_token", "")
+                )
+                self._json_reply(200, {"ok": bool(ok)})
             else:
-                result = {"ok": False, "errmsg": "unknown admin api"}
-            self._json_reply(200, result)
+                self._json_reply(200, {"ok": False, "errmsg": "unknown admin api"})
         except Exception as e:
             traceback.print_exc()
             self._json_reply(500, {"ok": False, "errmsg": str(e)})
@@ -154,14 +188,6 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)
-
-    def _reply(self, headers: dict, encoded_body: str, code: int = 200):
-        self.send_response(code)
-        for k, v in headers.items():
-            self.send_header(k, v)
-        self.send_header("Content-Length", str(len(encoded_body.encode("utf-8"))))
-        self.end_headers()
-        self.wfile.write(encoded_body.encode("utf-8"))
 
     def log_message(self, fmt, *args):
         sys.stderr.write("[zone] " + fmt % args + "\n")
